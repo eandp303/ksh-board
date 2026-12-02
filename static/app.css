@@ -1,3 +1,5 @@
+[hidden]{display:none !important}
+
 /* KSH 프로그램 보드 — 스타일 */
 :root{
   --bg:#F4F6F7; --surface:#FFFFFF; --surface-2:#EBEFF1; --line:#D5DCE0; --line-strong:#B9C3C9;
