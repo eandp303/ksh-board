@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>KSH 프로그램 보드</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+
+<!-- 로그인 화면 -->
+<div id="login" class="login" hidden>
+  <form class="login-box" id="login-form">
+    <h1>KSH 프로그램 보드</h1>
+    <p class="muted">대한고혈압학회 학술대회 프로그램·연자 관리</p>
+    <label for="lg-user">아이디</label>
+    <input id="lg-user" autocomplete="username" required>
+    <label for="lg-pw">비밀번호</label>
+    <input id="lg-pw" type="password" autocomplete="current-password" required>
+    <div id="lg-err" class="err" hidden></div>
+    <button class="btn primary" type="submit">로그인</button>
+  </form>
+</div>
+
+<!-- 앱 화면 (로그인 후 표시) -->
+<div id="shell" hidden>
+  <div class="topbar">
+    <div class="brand" onclick="go('#/meetings')" style="cursor:pointer" title="학회 목록·전환"><b id="brand-title">KSH 프로그램 보드</b><small id="brand-sub"></small></div>
+    <div class="tabs" role="tablist">
+      <button id="tab-dash" onclick="go('#/dash')">대시보드<span class="badge" id="bd-dash" hidden></span></button>
+      <button id="tab-program" onclick="go('#/program/'+curDay)">프로그램</button>
+      <button id="tab-people" onclick="go('#/people')">연자 명단</button>
+      <button id="tab-log" onclick="go('#/log')">변경 이력</button>
+      <button id="tab-meetings" onclick="go('#/meetings')">지난 학회</button>
+    </div>
+    <div class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="연자 · 세션 · 강의제목 검색" autocomplete="off">
+      <div id="qpop" class="search-pop" hidden></div>
+    </div>
+    <div class="right">
+      <span id="sync" class="sync"><i></i><span>연결 중</span></span>
+      <button class="btn" id="btn-export" onclick="exportExcel()">⬇ Excel 내보내기</button>
+      <button class="btn" id="me-btn" onclick="KSH.account()" title="계정·비밀번호·로그아웃"></button>
+    </div>
+  </div>
+  <main id="main"></main>
+</div>
+<div id="sheet"></div>
+<div id="overlay"></div>
+<div id="acct"></div>
+
+<!-- Excel 내보내기용 라이브러리(SheetJS). 인터넷이 안 되는 망이면 이 파일을 내려받아 /static/에 두고 주소를 바꾸세요. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="/static/client.js"></script>
+</body>
+</html>
