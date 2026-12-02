@@ -122,13 +122,25 @@ function render() {
   if (isSheet) {
     const key = location.hash;
     sheet.innerHTML = `<div class="sheet-bg" onclick="if(event.target===this)closeSheet()"><div class="sheet" role="dialog" aria-modal="true"><button class="sheet-x" onclick="closeSheet()" aria-label="닫기">✕</button><div class="sheet-body">${r.view === 'session' ? renderSession(r.a) : renderPerson(r.a)}</div></div></div>`;
-    sheet.querySelector('.sheet-body').scrollTop = lastSheet === key ? prevScroll : 0; lastSheet = key;
+    const fresh = lastSheet !== key;
+    sheet.querySelector('.sheet-body').scrollTop = fresh ? 0 : prevScroll; lastSheet = key;
+    if (fresh && r.view === 'session' && !RO() && canStruct()) { const ps = SMAP.get(r.a); if (ps && ps.title === TBD_TITLE) setTimeout(() => { if (location.hash === key && !document.getElementById('overlay').innerHTML) editSession(ps.id); }, 0); }
     document.body.style.overflow = 'hidden';
   } else { sheet.innerHTML = ''; lastSheet = null; document.body.style.overflow = ''; }
   if (lastBase !== baseView) window.scrollTo({ top: 0 });
   lastBase = baseView;
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheetStack.length && !document.querySelector('.modal-bg') && !document.querySelector('.menu')) closeSheet(); });
+/* Esc: 맨 위에 떠 있는 창부터 하나씩 닫는다 (계정 창 → 메뉴 → 입력 창 → 세션·연자 창) */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || e.isComposing) return;
+  const acct = document.getElementById('acct'), ov = document.getElementById('overlay');
+  if (acct && acct.innerHTML) { acct.innerHTML = ''; }
+  else if (document.querySelector('.menu')) { closeMenu(); }
+  else if (ov && ov.innerHTML) { closePicker(); }
+  else if (sheetStack.length) { closeSheet(); }
+  else return;
+  e.preventDefault(); hidePeek();
+});
 
 /* ---- hover preview ---- */
 let peekEl = null, peekT = null, peekHideT = null, peekSid = null;
@@ -302,11 +314,40 @@ async function saveMeeting(m, logText) {
 /* ============ 프로그램 구성 (세션·강의 추가/수정) ============ */
 const CAT_KO = { scientific: '학술 세션', working_group: '연구회 세션', plenary: 'Plenary·특강', industrial: '산학(Luncheon·Industrial)', award: '시상·포스터', ceremony: '행사·기타' };
 const selStyle = 'padding:8px 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg);color:var(--ink);width:100%';
+const TBD_TITLE = '(세션명 미정)';
+/* 시간대 일괄 추가: 시간을 정하면 선택한 방마다 빈 세션을 한 번에 만든다 */
+function addSlotRow() {
+  const last = M.sessions.filter(x => x.day === curDay).map(x => x.time_end).sort().pop() || '';
+  modalHtml('시간대 추가 (방별 세션 한 번에 만들기)', `<div class="form">
+    <label>날짜</label><select id="sr-day" style="${selStyle};width:auto">${M.days.map(d => `<option value="${d.n}" ${d.n === curDay ? 'selected' : ''}>Day ${d.n} · ${esc(d.label)}</option>`).join('')}</select>
+    <label>시간</label><div class="inline"><input id="sr-ts" type="time" value="${esc(last)}" style="width:130px"><span class="muted">–</span><input id="sr-te" type="time" style="width:130px"></div>
+    <label>방 (체크한 방마다 세션이 하나씩 생깁니다)</label><div class="inline" style="flex-wrap:wrap">${M.rooms.map((r, i) => `<label class="chk"><input type="checkbox" class="sr-room" value="${i}" checked>${esc(r)}</label>`).join('')}</div>
+    <label for="sr-cat">구분</label><select id="sr-cat" style="${selStyle}">${Object.entries(CAT_KO).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+    <p class="muted" style="margin:6px 0 0">만들어진 뒤 방별 칸을 하나씩 눌러 세션명·좌장·강의를 입력하세요.</p>
+  </div>`, `<button class="btn" onclick="closePicker()">취소</button><button class="btn primary" onclick="submitSlotRow()">만들기</button>`);
+  document.getElementById(last ? 'sr-te' : 'sr-ts').focus();
+}
+function submitSlotRow() {
+  const g = x => document.getElementById(x).value.trim();
+  const day = +g('sr-day'), ts = g('sr-ts'), te = g('sr-te'), cat = g('sr-cat');
+  if (!ts || !te) { toast('시작·종료 시간을 입력하세요'); return; } if (te <= ts) { toast('종료 시간이 시작 시간보다 늦어야 합니다'); return; }
+  const picked = [...document.querySelectorAll('.sr-room:checked')].map(c => M.rooms[+c.value]);
+  if (!picked.length) { toast('방을 하나 이상 선택하세요'); return; }
+  const busy = picked.filter(r => M.sessions.some(x => x.day === day && x.room === r && x.time_start < te && ts < x.time_end));
+  const rooms = picked.filter(r => !busy.includes(r));
+  if (!rooms.length) { toast('선택한 방 모두 그 시간에 이미 세션이 있습니다'); return; }
+  const base = Date.now().toString(36);
+  rooms.forEach((r, i) => M.sessions.push({ id: 's' + base + i, chairs: [], items: [], memo: '', title: TBD_TITLE, day, room: r, time_start: ts, time_end: te, category: cat, description: '', note: '', organizer_pid: null, organizer_raw: '' }));
+  closePicker(); curDay = day; sortSessions();
+  persist(`[${ROLE_NAME[ROLE]}] 시간대 추가 — Day ${day} ${ts}–${te} · ${rooms.join(', ')} (${rooms.length}개 세션)`);
+  go('#/program/' + day);
+  if (busy.length) toast(`${busy.join(', ')}은(는) 그 시간에 이미 세션이 있어 건너뛰었습니다`);
+}
 function editSession(sid, pre) {
   const s = sid ? SMAP.get(sid) : Object.assign({ day: curDay, room: M.rooms[0], time_start: '', time_end: '', title: '', description: '', note: '', category: 'scientific', organizer_pid: null, organizer_raw: '' }, pre || {});
   const org = s.organizer_pid ? person(s.organizer_pid) : null;
   modalHtml(sid ? '세션 정보 수정' : '세션 추가', `<div class="form">
-    <label for="es-title">세션명</label><input id="es-title" value="${esc(s.title)}" placeholder="영어 세션은 끝에 [Eng]">
+    <label for="es-title">세션명</label><input id="es-title" value="${esc(s.title === TBD_TITLE ? '' : s.title)}" placeholder="영어 세션은 끝에 [Eng]">
     <label>날짜 · 방</label><div class="inline"><select id="es-day" style="${selStyle};width:auto">${M.days.map(d => `<option value="${d.n}" ${d.n === s.day ? 'selected' : ''}>Day ${d.n} · ${esc(d.label)}</option>`).join('')}</select><select id="es-room" style="${selStyle};width:auto">${[...new Set([...M.rooms, s.room])].map(r => `<option ${r === s.room ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
     <label>시간</label><div class="inline"><input id="es-ts" type="time" value="${esc(s.time_start)}" style="width:130px"><span class="muted">–</span><input id="es-te" type="time" value="${esc(s.time_end)}" style="width:130px">${sid && (s.items || []).some(it => it.time_start) ? `<label class="chk"><input type="checkbox" id="es-shift" checked>강의 시간도 같은 만큼 이동</label>` : ''}</div>
     <label for="es-cat">구분</label><select id="es-cat" style="${selStyle}">${Object.entries(CAT_KO).map(([k, v]) => `<option value="${k}" ${k === s.category ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -314,7 +355,7 @@ function editSession(sid, pre) {
     <label for="es-desc">세션 목적</label><textarea id="es-desc" style="min-height:90px">${esc(s.description || '')}</textarea>
     <label for="es-note">비고</label><input id="es-note" value="${esc(s.note || '')}">
   </div>`, `${sid && isMe() ? `<button class="btn danger" style="margin-right:auto" onclick="deleteSession('${sid}',this)">세션 삭제</button>` : ''}<button class="btn" onclick="closePicker()">취소</button><button class="btn primary" onclick="submitSession(${sid ? `'${sid}'` : 'null'})">저장</button>`);
-  if (!sid) document.getElementById('es-title').focus();
+  if (!sid || s.title === TBD_TITLE) document.getElementById('es-title').focus();
 }
 function submitSession(sid) {
   const g = x => document.getElementById(x).value.trim();
@@ -769,10 +810,10 @@ function renderProgram(day) {
     <div class="tile ${openCases ? 'bad' : ''}" onclick="go('#/dash')"><b>${openCases}</b><span>진행 중인 거절 건</span></div>
   </div>
   <div class="dayrow">${M.days.map(d => `<button class="daytab ${d.n === day ? 'on' : ''}" onclick="go('#/program/${d.n}')">Day ${d.n}<small>${esc(d.label)}</small></button>`).join('')}
-    ${canStruct() ? `<button class="btn primary" onclick="editSession(null)">+ 세션 추가</button>` : ''}
+    ${canStruct() ? `<button class="btn primary" onclick="addSlotRow()" title="시간을 정하면 방마다 빈 세션을 한 번에 만듭니다">+ 시간대 추가 (방 전체)</button><button class="btn" onclick="editSession(null)">+ 세션 1개</button>` : ''}
     <div class="legend"><span class="chip ok">확정</span><span class="chip warn">미정</span><span class="chip bad">교체·거절·공석</span><span class="muted">마우스 올리면 미리보기 · 클릭하면 세션/연자 창</span></div>
   </div>`;
-  if (!ss.length) return html + `<div class="page muted">Day ${day}에 아직 세션이 없습니다.${canStruct() ? ' ‘+ 세션 추가’로 첫 세션을 만드세요. 같은 시간대의 다른 방은 만들어진 뒤 빈 칸을 눌러 추가할 수 있습니다.' : ''}</div>`;
+  if (!ss.length) return html + `<div class="page muted">Day ${day}에 아직 세션이 없습니다.${canStruct() ? ' ‘+ 시간대 추가’로 시간을 정하면 방마다 빈 세션이 한 번에 만들어집니다. 같은 시간대의 다른 방은 만들어진 뒤 빈 칸을 눌러 추가할 수 있습니다.' : ''}</div>`;
   html += `<div class="grid" style="--cols:${rooms.length}"><div class="hdr"></div>${rooms.map(r => `<div class="hdr">${esc(r)}</div>`).join('')}`;
   for (const t of starts) {
     const row = ss.filter(s => s.time_start === t);
